@@ -1,0 +1,10 @@
+node_modules
+tests
+respaldo
+src
+package.json
+package-lock.json
+tailwind.config.js
+README.md
+.gitignore
+*.log

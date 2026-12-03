@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B1114">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="Entrenamiento guiado del suelo pélvico: rutinas, ejercicios y seguimiento de progreso.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Kegel">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="preload" href="fonts/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css">
+<title>Kegel · Suelo pélvico</title>
+</head>
+<body>
+<div id="root"></div>
+<div id="boot">Cargando…</div>
+<noscript><p style="padding:2rem;color:#E6F1EE;font-family:sans-serif">Esta app necesita JavaScript activado.</p></noscript>
+<script src="vendor/react.production.min.js"></script>
+<script src="vendor/react-dom.production.min.js"></script>
+<script src="vendor/htm.umd.js"></script>
+<script>
+window.addEventListener('error', function () {
+  var b = document.getElementById('boot');
+  if (b && !window.__appReady) b.innerHTML = 'No se pudo iniciar la app.<br><br><button onclick="location.reload()" style="padding:.7rem 1.2rem;border-radius:14px;background:#6EE7B7;color:#06231a;font-weight:600;border:0">Reintentar</button>';
+});
+</script>
+<script src="app.js"></script>
+<script>
+(function () {
+  var t = setInterval(function () {
+    if (window.__appReady) { clearInterval(t); var b = document.getElementById('boot'); if (b) b.className = 'off'; }
+  }, 50);
+})();
+</script>
+</body>
+</html>

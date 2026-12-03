@@ -1,0 +1,16 @@
+{
+  "name": "kegel-suelo-pelvico",
+  "version": "2.0.0",
+  "private": true,
+  "description": "App de entrenamiento del suelo pélvico (PWA estática)",
+  "scripts": {
+    "build:css": "tailwindcss -c tailwind.config.js -i src/input.css -o styles.css --minify",
+    "icons": "python tests/make_icons.py",
+    "build": "npm run build:css",
+    "serve": "node tests/serve.js",
+    "test": "python tests/test_app.py"
+  },
+  "devDependencies": {
+    "tailwindcss": "3.4.17"
+  }
+}

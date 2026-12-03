@@ -1,0 +1,8 @@
+node_modules/
+tests/capturas/
+respaldo/
+.vercel/
+*.log
+.DS_Store
+Thumbs.db
+__pycache__/
