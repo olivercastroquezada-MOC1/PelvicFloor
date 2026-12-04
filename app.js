@@ -1,7 +1,7 @@
 /* Kegel · Suelo pélvico — app web instalable (PWA) */
 (function () {
 'use strict';
-const APP_VERSION = '2.0.1';
+const APP_VERSION = '2.0.2';
 const { useState, useEffect, useRef, useMemo } = React;
 const h = (t, p, ...c) => {
   if (p && p.class !== undefined) { const { class: cl, ...r } = p; p = { ...r, className: cl }; }
@@ -82,7 +82,7 @@ const dLabel = d => {
 const hhmm = ts => { if (!ts) return ''; const d = new Date(ts); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
 
 /* ---------- Almacenamiento seguro ---------- */
-const K = 'kegel.v1', KP = 'kegel.pending';
+const K = 'pelvicfloor.v1', KP = 'pelvicfloor.pending';
 const MAXH = 2000, MAXR = 30, MAXB = 10;
 const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } };
@@ -266,7 +266,7 @@ const download = (txt, name, say) => {
   } catch (e) { say('No se pudo exportar el respaldo'); }
 };
 const exportData = (D, say) => {
-  const name = 'kegel-respaldo-' + dk() + '.json';
+  const name = 'pelvicfloor-respaldo-' + dk() + '.json';
   const txt = JSON.stringify({ app: 'kegel', v: 2, exportado: new Date().toISOString(), data: D });
   try {
     const file = new File([txt], name, { type: 'application/json' });
@@ -774,7 +774,7 @@ class EB extends React.Component {
       <h1 class="text-xl font-semibold mt-4">Algo salió mal</h1>
       <p class="text-sm mut mt-2">Tus datos siguen guardados. Recarga la app; si el problema continúa, descarga un respaldo.</p>
       <button class="btn btn-pri w-full mt-6" onClick=${() => location.reload()}>Recargar</button>
-      <button class="btn btn-sec w-full mt-2" onClick=${() => download(raw, 'kegel-respaldo-' + dk() + '.json', () => { })}>Descargar respaldo</button>
+      <button class="btn btn-sec w-full mt-2" onClick=${() => download(raw, 'pelvicfloor-respaldo-' + dk() + '.json', () => { })}>Descargar respaldo</button>
     </div>`;
   }
 }

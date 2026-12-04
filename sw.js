@@ -1,5 +1,6 @@
 /* Service worker: modo sin conexión. Sube VERSION en cada publicación. */
-const VERSION = 'kegel-2.0.1';
+const PREFIX = 'pelvicfloor-';
+const VERSION = PREFIX + '2.0.2';
 const CORE = [
   './', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
   'vendor/react.production.min.js', 'vendor/react-dom.production.min.js', 'vendor/htm.umd.js',
@@ -22,7 +23,7 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   e.waitUntil(
-    caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k))))
+    caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith(PREFIX) && k !== VERSION).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -34,6 +35,8 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
+  const scopePath = new URL(self.registration.scope).pathname;
+  if (!url.pathname.startsWith(scopePath)) return;
   /* Navegación: red primero con respaldo en caché y respuesta limpia para Safari WebKit */
   if (req.mode === 'navigate') {
     e.respondWith(

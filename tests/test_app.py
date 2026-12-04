@@ -67,10 +67,10 @@ def tick(p, ms, step=500):
         p.wait_for_timeout(8)
 
 def store(p):
-    return json.loads(p.evaluate("localStorage.getItem('kegel.v1')") or 'null')
+    return json.loads(p.evaluate("localStorage.getItem('pelvicfloor.v1')") or 'null')
 
 def wait_hist(p, n):
-    p.wait_for_function("(JSON.parse(localStorage.getItem('kegel.v1')||'{}').hist||[]).length === " + str(n), timeout=5000)
+    p.wait_for_function("(JSON.parse(localStorage.getItem('pelvicfloor.v1')||'{}').hist||[]).length === " + str(n), timeout=5000)
 
 def tab(p, name):
     p.locator('nav').get_by_role('button', name=name).click()
@@ -204,15 +204,15 @@ def t_hidden(pw, br):
     p.evaluate("""() => { Object.defineProperty(document,'visibilityState',{value:'hidden',configurable:true});
         Object.defineProperty(document,'hidden',{value:true,configurable:true}); document.dispatchEvent(new Event('visibilitychange')); }""")
     p.wait_for_timeout(100)
-    pend = json.loads(p.evaluate("localStorage.getItem('kegel.pending')") or 'null')
+    pend = json.loads(p.evaluate("localStorage.getItem('pelvicfloor.pending')") or 'null')
     assert pend and pend['s'] >= 35, pend
     expect(p.get_by_text('En pausa')).to_be_visible()
     # "iOS mata la app": recargar. Debe recuperar la sesión interrumpida.
     c2 = c.ctx.new_page(); c2.goto(URL); c2.wait_for_function('window.__appReady === true')
-    d = json.loads(c2.evaluate("localStorage.getItem('kegel.v1')"))
+    d = json.loads(c2.evaluate("localStorage.getItem('pelvicfloor.v1')"))
     assert len(d['hist']) == 1 and d['hist'][0]['part'], d
     expect(c2.get_by_text('Se guardó una sesión que quedó interrumpida.')).to_be_visible()
-    assert c2.evaluate("localStorage.getItem('kegel.pending')") is None
+    assert c2.evaluate("localStorage.getItem('pelvicfloor.pending')") is None
     c.ctx.close()
 
 @test('Rutinas propias: crear, editar, reproducir, eliminar y persistir')
@@ -367,7 +367,7 @@ def t_corrupt(pw, br):
     ]
     for i, raw in enumerate(bad_cases):
         c = Ctx(pw, br); p = c.page
-        p.add_init_script("localStorage.getItem('__seed')||(localStorage.setItem('__seed','1'),localStorage.setItem('kegel.v1',%s))" % json.dumps(raw))
+        p.add_init_script("localStorage.getItem('__seed')||(localStorage.setItem('__seed','1'),localStorage.setItem('pelvicfloor.v1',%s))" % json.dumps(raw))
         p.goto(URL); p.wait_for_function('window.__appReady === true')
         p.get_by_role('button', name='Saltar').click()
         for n in ['Ejercicios', 'Progreso', 'Ajustes', 'Entrenar']: tab(p, n)
@@ -383,7 +383,7 @@ def t_streak(pw, br):
     c = Ctx(pw, br); p = c.page
     def day(n): return (dt.date.today() - dt.timedelta(days=n)).isoformat()
     sess = [{'id': f'x{n}', 'd': day(n), 'ts': 0, 'nm': 'T', 's': 120, 'c': 10} for n in (0, 1, 2, 4)]
-    p.add_init_script("localStorage.getItem('__seed')||(localStorage.setItem('__seed','1'),localStorage.setItem('kegel.v1',%s))" % json.dumps(json.dumps({'hist': sess, 'cfg': {'onb': True}})))
+    p.add_init_script("localStorage.getItem('__seed')||(localStorage.setItem('__seed','1'),localStorage.setItem('pelvicfloor.v1',%s))" % json.dumps(json.dumps({'hist': sess, 'cfg': {'onb': True}})))
     p.goto(URL); p.wait_for_function('window.__appReady === true')
     expect(p.get_by_text('3 días').first).to_be_visible()      # hoy, ayer, anteayer; el día 4 está separado
     tab(p, 'Progreso'); expect(p.get_by_text('Vas bien')).to_be_visible()
@@ -445,6 +445,38 @@ def t_layout(pw, br):
         box = p.get_by_role('button', name='Pausar').bounding_box(); assert box['y'] + box['height'] <= h, f'{w}x{h} botón fuera de pantalla'
         if w == 320: p.screenshot(path=os.path.join(SHOTS, '09_320px_sesion.png'))
         ctx.close()
+
+@test('Subruta /PelvicFloor/ (GitHub Pages): carga, fuente, manifiesto y SW sin 404')
+def t_subpath(pw, br):
+    class SubH(H):
+        def translate_path(self, path):
+            path = path.split('?', 1)[0].split('#', 1)[0]
+            if path == '/PelvicFloor' or path == '/PelvicFloor/':
+                path = '/'
+            elif path.startswith('/PelvicFloor/'):
+                path = path[len('/PelvicFloor'):]
+            else:
+                return os.path.join(ROOT, '__nonexistent_404__')
+            return super().translate_path(path)
+    sub_srv = socketserver.ThreadingTCPServer(('127.0.0.1', PORT + 2), SubH)
+    threading.Thread(target=sub_srv.serve_forever, daemon=True).start()
+    sub_url = f'http://127.0.0.1:{PORT + 2}/PelvicFloor/'
+    try:
+        ctx = br.new_context(**IPHONE, service_workers='allow')
+        errs = []
+        p = ctx.new_page()
+        p.on('pageerror', lambda e: errs.append(str(e)))
+        p.on('response', lambda r: errs.append(f'HTTP {r.status} {r.url}') if r.status >= 400 else None)
+        p.goto(sub_url); p.wait_for_function('window.__appReady === true', timeout=15000)
+        p.get_by_role('button', name='Saltar').click()
+        expect(p.get_by_role('heading', name='Entrenar')).to_be_visible()
+        assert p.evaluate("document.fonts.check('16px \"Plus Jakarta Sans\"')")
+        scope = p.evaluate("navigator.serviceWorker.ready.then(r => r.scope)")
+        assert scope == sub_url, scope
+        assert not errs, errs
+        ctx.close()
+    finally:
+        sub_srv.shutdown(); sub_srv.server_close()
 
 # ---------------------------------------------------------------- ejecución
 if __name__ == '__main__':
