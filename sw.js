@@ -1,5 +1,5 @@
 /* Service worker: modo sin conexión. Sube VERSION en cada publicación. */
-const VERSION = 'kegel-2.0.0';
+const VERSION = 'kegel-2.0.1';
 const CORE = [
   './', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
   'vendor/react.production.min.js', 'vendor/react-dom.production.min.js', 'vendor/htm.umd.js',
@@ -7,8 +7,17 @@ const CORE = [
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'
 ];
 
+const cleanRes = r => r && r.redirected
+  ? new Response(r.body, { status: r.status, statusText: r.statusText, headers: r.headers })
+  : r;
+
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(CORE.map(u => new Request(u, { cache: 'reload' })))));
+  e.waitUntil(caches.open(VERSION).then(c => Promise.all(CORE.map(u =>
+    fetch(new Request(u, { cache: 'reload' })).then(res => {
+      if (!res || !res.ok) throw new Error('Error al cachear ' + u);
+      return c.put(u, cleanRes(res));
+    })
+  ))));
 });
 
 self.addEventListener('activate', e => {
@@ -25,17 +34,17 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
-  /* Navegación: red primero con respaldo en caché, para que siempre abra */
+  /* Navegación: red primero con respaldo en caché y respuesta limpia para Safari WebKit */
   if (req.mode === 'navigate') {
     e.respondWith(
-      fetch(req).catch(() => caches.match('index.html').then(r => r || caches.match('./')))
+      fetch(req).then(cleanRes).catch(() => caches.match('./').then(r => r || caches.match('index.html')).then(cleanRes))
     );
     return;
   }
   /* Recursos: caché primero (la versión nueva llega al cambiar VERSION) */
   e.respondWith(
     caches.match(req, { ignoreSearch: true }).then(r => r || fetch(req).then(res => {
-      if (res && res.ok) { const cp = res.clone(); caches.open(VERSION).then(c => c.put(req, cp)); }
+      if (res && res.ok) { const clean = cleanRes(res); const cp = clean.clone(); caches.open(VERSION).then(c => c.put(req, cp)); return clean; }
       return res;
     }))
   );

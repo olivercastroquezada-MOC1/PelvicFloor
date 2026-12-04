@@ -1,4 +1,4 @@
-﻿"""Pruebas de extremo a extremo de la app Kegel (Playwright, viewport iPhone).
+"""Pruebas de extremo a extremo de la app Kegel (Playwright, viewport iPhone).
 Uso: python tests/test_app.py
 """
 import http.server, socketserver, threading, os, sys, json, functools, traceback, tempfile
@@ -33,9 +33,17 @@ def test(name):
 IPHONE = dict(viewport={'width': 390, 'height': 844}, device_scale_factor=3, is_mobile=True, has_touch=True,
               user_agent='Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1')
 
+USE_WEBKIT = '--webkit' in sys.argv
+ARGS = [a for a in sys.argv[1:] if a != '--webkit']
+
 class Ctx:
     def __init__(self, pw, browser, offline_sw=False):
-        self.ctx = browser.new_context(**IPHONE, service_workers='allow' if offline_sw else 'block')
+        kw = dict(IPHONE)
+        if not USE_WEBKIT:
+            kw['service_workers'] = 'allow' if offline_sw else 'block'
+        else:
+            kw['service_workers'] = 'allow'
+        self.ctx = browser.new_context(**kw)
         self.errors = []; self.external = []
         self.page = self.ctx.new_page()
         self.page.on('pageerror', lambda e: self.errors.append('pageerror: ' + str(e)))
@@ -384,12 +392,21 @@ def t_streak(pw, br):
 @test('Sin conexión: instala el service worker y abre sin red')
 def t_offline(pw, br):
     c = Ctx(pw, br, offline_sw=True); p = c.page
-    p.goto(URL); p.wait_for_function('window.__appReady === true')
+    off_srv = None
+    target_url = URL
+    if USE_WEBKIT:
+        off_srv = socketserver.ThreadingTCPServer(('127.0.0.1', PORT + 1), H)
+        threading.Thread(target=off_srv.serve_forever, daemon=True).start()
+        target_url = f'http://127.0.0.1:{PORT + 1}/'
+    p.goto(target_url); p.wait_for_function('window.__appReady === true')
     p.get_by_role('button', name='Saltar').click()
     p.evaluate("navigator.serviceWorker.ready.then(() => 1)")
     p.wait_for_function("navigator.serviceWorker.controller !== null || true")
     p.reload(); p.wait_for_function('navigator.serviceWorker.controller !== null', timeout=15000)
-    c.ctx.set_offline(True)
+    if USE_WEBKIT:
+        off_srv.shutdown(); off_srv.server_close()
+    else:
+        c.ctx.set_offline(True)
     p.reload(); p.wait_for_function('window.__appReady === true', timeout=15000)
     expect(p.get_by_role('heading', name='Entrenar')).to_be_visible()
     p.get_by_role('button', name='Iniciar Despertar Rápido').click()
@@ -414,7 +431,9 @@ def t_manifest(pw, br):
 @test('Sin desbordes horizontales en pantallas pequeñas y grandes')
 def t_layout(pw, br):
     for w, h in [(320, 568), (375, 667), (390, 844), (430, 932), (768, 1024)]:
-        ctx = br.new_context(viewport={'width': w, 'height': h}, device_scale_factor=2, is_mobile=True, has_touch=True, service_workers='block')
+        kw = dict(viewport={'width': w, 'height': h}, device_scale_factor=2, is_mobile=True, has_touch=True)
+        kw['service_workers'] = 'allow' if USE_WEBKIT else 'block'
+        ctx = br.new_context(**kw)
         p = ctx.new_page(); p.goto(URL); p.wait_for_function('window.__appReady === true')
         p.get_by_role('button', name='Saltar').click()
         for n in ['Entrenar', 'Ejercicios', 'Progreso', 'Ajustes']:
@@ -429,10 +448,10 @@ def t_layout(pw, br):
 
 # ---------------------------------------------------------------- ejecución
 if __name__ == '__main__':
-    only = sys.argv[1] if len(sys.argv) > 1 else None
+    only = ARGS[0] if ARGS else None
     ok = fail = 0
     with sync_playwright() as pw:
-        br = pw.chromium.launch(headless=True)
+        br = pw.webkit.launch(headless=True) if USE_WEBKIT else pw.chromium.launch(headless=True)
         for name, fn in RES:
             if only and only.lower() not in name.lower(): continue
             try:

@@ -34,9 +34,13 @@ window.addEventListener('error', function () {
 <script src="app.js"></script>
 <script>
 (function () {
-  var t = setInterval(function () {
-    if (window.__appReady) { clearInterval(t); var b = document.getElementById('boot'); if (b) b.className = 'off'; }
-  }, 50);
+  var b = document.getElementById('boot');
+  if (window.__appReady) { if (b) b.className = 'off'; return; }
+  setTimeout(function () {
+    if (!window.__appReady && b) {
+      b.innerHTML = 'No se pudo iniciar la app.<br><br><button type="button" onclick="location.reload()" style="padding:.7rem 1.2rem;border-radius:14px;background:#6EE7B7;color:#06231a;font-weight:600;border:0">Reintentar</button>';
+    }
+  }, 4000);
 })();
 </script>
 </body>

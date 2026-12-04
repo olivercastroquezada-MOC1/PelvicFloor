@@ -1,10 +1,11 @@
 /* Kegel · Suelo pélvico — app web instalable (PWA) */
 (function () {
 'use strict';
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '2.0.1';
 const { useState, useEffect, useRef, useMemo } = React;
 const h = (t, p, ...c) => {
   if (p && p.class !== undefined) { const { class: cl, ...r } = p; p = { ...r, className: cl }; }
+  if (t === 'button' && (!p || !p.type)) p = { ...(p || {}), type: 'button' };
   return React.createElement(t, p, ...c);
 };
 const html = htm.bind(h);
@@ -125,7 +126,6 @@ const cleanRt = r => {
   if (!b.length) return null;
   return { id: typeof r.id === 'string' && r.id ? r.id.slice(0, 40) : uid(), nm: str(r.nm, 'Mi rutina'), b };
 };
-const DEF_FREE = { t: 'hold', c: 5, r: 5, n: 10, p: 'sentado' };
 const cleanCfg = c => {
   c = isObj(c) ? c : {};
   const f = isObj(c.free) ? c.free : {};
@@ -176,16 +176,21 @@ const ensure = silent => {
   } catch (e) { }
 };
 const tone = (f, d, v) => {
-  if (!AC || AC.state !== 'running') return;
-  try {
-    const n = AC.currentTime;
-    [[1, 1], [2.76, .28], [5.4, .09]].forEach(([m, g]) => {
-      const o = AC.createOscillator(), a = AC.createGain();
-      o.type = 'sine'; o.frequency.value = f * m;
-      a.gain.setValueAtTime(0, n); a.gain.linearRampToValueAtTime(v * g, n + .02); a.gain.exponentialRampToValueAtTime(.0001, n + d);
-      o.connect(a); a.connect(AC.destination); o.start(n); o.stop(n + d + .05);
-    });
-  } catch (e) { }
+  if (!AC) return;
+  const play = () => {
+    if (!AC || AC.state !== 'running') return;
+    try {
+      const n = AC.currentTime;
+      [[1, 1], [2.76, .28], [5.4, .09]].forEach(([m, g]) => {
+        const o = AC.createOscillator(), a = AC.createGain();
+        o.type = 'sine'; o.frequency.value = f * m;
+        a.gain.setValueAtTime(0, n); a.gain.linearRampToValueAtTime(v * g, n + .02); a.gain.exponentialRampToValueAtTime(.0001, n + d);
+        o.connect(a); a.connect(AC.destination); o.start(n); o.stop(n + d + .05);
+      });
+    } catch (e) { }
+  };
+  if (AC.state === 'running') play();
+  else { try { const pr = AC.resume(); if (pr && pr.then) pr.then(play).catch(() => { }); } catch (e) { } }
 };
 const FQ = { inhale: [330, 1.8], contract: [494, 1.3], hold: [587, .9], relax: [262, 2], done: [523, 3.2] };
 const VP = { inhale: [20], contract: [60], hold: [15], relax: [18, 60, 18], done: [80, 60, 80, 60, 160] };
@@ -265,7 +270,7 @@ const exportData = (D, say) => {
   const txt = JSON.stringify({ app: 'kegel', v: 2, exportado: new Date().toISOString(), data: D });
   try {
     const file = new File([txt], name, { type: 'application/json' });
-    if (navigator.canShare && navigator.share && navigator.canShare({ files: [file] })) {
+    if (IOS && isStandalone() && navigator.canShare && navigator.share && navigator.canShare({ files: [file] })) {
       navigator.share({ files: [file], title: 'Respaldo Kegel' }).then(() => say('Respaldo listo')).catch(e => { if (!e || e.name !== 'AbortError') download(txt, name, say); });
       return;
     }
@@ -363,8 +368,12 @@ function Player({ ph, name, cfg, upd, onEnd, onChk, onClose, ask, hoy, goal }) {
   const finish = kind => {
     const r = R.current; if (r.done) return;
     r.done = true; r.run = false;
-    if (kind === 'full') { r.i = ph.length - 1; r.t = ph[r.i].d; setI(r.i); setT(r.t); }
-    setRun(false); setFin(kind);
+    if (kind === 'full') { r.i = ph.length; r.t = 0; }
+    lsDel(KP);
+    if (kind === 'full') cue({ k: 'done' }, cfg);
+    const x = st();
+    const id = onEnd(x, kind === 'part', name);
+    setRun(false); setRes({ ...x, id }); setFin(kind);
   };
   const savePending = () => { const r = R.current; if (r.done) return; const x = st(); if (x.s >= 20) lsSet(KP, JSON.stringify({ d: dk(), ts: Date.now(), nm: name, s: Math.round(x.s), c: x.cn })); };
 
@@ -379,14 +388,7 @@ function Player({ ph, name, cfg, upd, onEnd, onChk, onClose, ask, hoy, goal }) {
     }, 100);
     return () => clearInterval(id);
   }, []);
-  useEffect(() => { if (!R.current.done) cue(ph[i], cfg); }, [i]);
-  useEffect(() => {
-    if (!fin) return;
-    lsDel(KP);
-    if (fin === 'full') cue({ k: 'done' }, cfg);
-    const x = st();
-    setRes({ ...x, id: onEnd(x, fin === 'part', name) });
-  }, [fin]);
+  useEffect(() => { if (!R.current.done && R.current.run) cue(ph[i], cfg); }, [i]);
   /* Pantalla encendida, pausa automática al bloquear y recuperación */
   useEffect(() => {
     let wl = null, alive = true;
@@ -407,7 +409,7 @@ function Player({ ph, name, cfg, upd, onEnd, onChk, onClose, ask, hoy, goal }) {
   }, []);
 
   const toggle = () => { const r = R.current; if (r.done) return; ensure(cfg.silent); r.run = !r.run; setRun(r.run); if (r.run) lsDel(KP); };
-  const skip = () => { const r = R.current; if (r.done) return; r.t = 0; r.i++; if (r.i >= ph.length) { finish('full'); return; } setI(r.i); setT(0); };
+  const skip = () => { const r = R.current; if (r.done) return; if (r.run) ensure(cfg.silent); r.t = 0; r.i++; if (r.i >= ph.length) { finish('full'); return; } setI(r.i); setT(0); };
   const exit = () => {
     const r = R.current; if (r.done) { onClose(); return; }
     const was = r.run; r.run = false; setRun(false);
@@ -478,7 +480,7 @@ function Editor({ init, q, onSave, onDel, onClose, ask }) {
     </div>
     <div class="flex-1 overflow-y-auto px-5 pb-6 space-y-3">
       <label class="block"><span class="text-xs mut">Nombre</span>
-        <input class="inp mt-1" value=${nm} maxlength="40" placeholder="Ej. Mi rutina de la mañana" onInput=${e => setNm(e.target.value)}/></label>
+        <input class="inp mt-1" value=${nm} maxlength="40" enterKeyHint="done" placeholder="Ej. Mi rutina de la mañana" onKeyDown=${e => { if (e.key === 'Enter') e.currentTarget.blur(); }} onInput=${e => setNm(e.target.value)}/></label>
       ${b.map((y, k) => html`<div key=${k} class="card p-4">
         <div class="flex items-center justify-between mb-2">
           <div class="text-sm font-semibold">${k + 1}. ${TN[y.t]}</div>
@@ -623,8 +625,8 @@ function Prog({ D, upd, delSess, ask }) {
   const tc = H.reduce((a, s) => a + s.c, 0), tm = H.reduce((a, s) => a + s.s, 0) / 60;
   const wk = [...Array(7)].map((_, k) => { const d = back(6 - k), key = dk(d); return { l: 'DLMMJVS'[d.getDay()], m: H.filter(s => s.d === key).reduce((a, s) => a + s.s, 0) / 60, now: k === 6 }; });
   const act = wk.filter(x => x.m > 0).length;
-  const lastD = H.length ? H[H.length - 1].d : null;
-  const gap = lastD ? dayDiff(lastD, td) : 0;
+  const lastD = H.reduce((m, s) => s.d > m ? s.d : m, '');
+  const gap = lastD ? Math.max(0, dayDiff(lastD, td)) : 0;
   const due = act >= 5 && q < 10 && (!D.cfg.bumped || dayDiff(D.cfg.bumped, td) >= 7);
   const nq = Math.min(10, q + (act >= 7 ? 2 : 1));
   let ev;
@@ -647,7 +649,7 @@ function Prog({ D, upd, delSess, ask }) {
     ${pain && html`<div class="card p-4 flex gap-3 items-start" style=${{ borderColor: C.red + '66' }}><span style=${{ color: C.red }}><${Ic} n="alert" s=${20}/></span><p class="text-sm" style=${{ color: C.soft }}>Reportaste dolor o molestia recientemente. Baja la intensidad, prioriza el Kegel inverso y, si continúa, consulta a un fisioterapeuta de suelo pélvico.</p></div>`}
     <div class="grid grid-cols-2 gap-3"><${Tl} v=${streak} l=${'Racha (' + pl(streak, 'día', 'días') + ')'} ic="flame"/><${Tl} v=${H.length} l="Sesiones" ic="check"/><${Tl} v=${fm(+tm.toFixed(1))} l="Minutos" ic="clock"/><${Tl} v=${tc} l="Contracciones" ic="bars"/></div>
     <div class="card p-4"><div class="text-sm font-semibold mb-3">Últimos 7 días</div>
-      <div class="flex justify-between">${wk.map((x, k) => html`<div key=${k} class="flex flex-col items-center gap-2"><div class="w-9 h-9 rounded-xl grid place-items-center text-xs tabular-nums" style=${{ background: x.m > 0 ? 'rgba(110,231,183,' + Math.min(1, .25 + x.m / 6) + ')' : C.line, color: C.dark, outline: x.now ? '1.5px solid ' + C.sand : 'none', outlineOffset: 2 }}>${x.m > 0 ? Math.max(1, Math.round(x.m)) : ''}</div><span class="text-xs mut">${x.l}</span></div>`)}</div>
+      <div class="flex justify-between">${wk.map((x, k) => { const op = Math.min(1, .25 + x.m / 6); return html`<div key=${k} class="flex flex-col items-center gap-2"><div class="w-9 h-9 rounded-xl grid place-items-center text-xs tabular-nums" style=${{ background: x.m > 0 ? 'rgba(110,231,183,' + op + ')' : C.line, color: op >= .65 ? C.dark : '#E6F1EE', outline: x.now ? '1.5px solid ' + C.sand : 'none', outlineOffset: 2 }}>${x.m > 0 ? Math.max(1, Math.round(x.m)) : ''}</div><span class="text-xs mut">${x.l}</span></div>`; })}</div>
       <p class="text-xs mut mt-3">${act} de 7 días con práctica. El número indica los minutos de cada día.</p></div>
     <div class="card p-4"><div class="text-sm font-semibold">¿Lo estoy haciendo bien?</div>
       ${ck.length ? html`<div class="mt-3 space-y-2.5">${[['mus', 'Sientes el músculo'], ['resp', 'Respiras con normalidad'], ['rel', 'Sin compensar con otros músculos']].map(([k, l]) => html`<div key=${k}><div class="flex justify-between text-xs mb-1"><span>${l}</span><span class="tabular-nums mut">${pct(k)} %</span></div><div class="h-1.5 rounded-full overflow-hidden" style=${{ background: C.line }}><div class="h-full rounded-full" style=${{ width: pct(k) + '%', background: pct(k) >= 70 ? C.sage : C.sand }}></div></div></div>`)}</div>
@@ -790,7 +792,7 @@ function App() {
   useEffect(() => { if (!lsSet(K, JSON.stringify(D))) say('No se pudo guardar. Revisa el espacio del dispositivo.'); }, [D]);
   useEffect(() => { if (!toast) return; const id = setTimeout(() => setToast(null), 2800); return () => clearTimeout(id); }, [toast]);
   useEffect(() => { const f = w => setSwW(w); swSubs.add(f); return () => { swSubs.delete(f); }; }, []);
-  useEffect(() => { if (RECOVERED) { RECOVERED = false; say('Se guardó una sesión que quedó interrumpida.'); } window.__appReady = true; }, []);
+  useEffect(() => { if (RECOVERED) { RECOVERED = false; say('Se guardó una sesión que quedó interrumpida.'); } window.__appReady = true; const b = document.getElementById('boot'); if (b) b.className = 'off'; }, []);
   useEffect(() => { if (scr.current) scr.current.scrollTop = 0; }, [tab]);
 
   const upd = p => setD(d => ({ ...d, cfg: { ...d.cfg, ...p } }));
